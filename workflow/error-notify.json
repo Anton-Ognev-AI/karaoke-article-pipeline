@@ -1,0 +1,57 @@
+{
+  "name": "Karaoke Error Notify",
+  "nodes": [
+    {
+      "id": "ErrTrigN",
+      "name": "ErrorTrigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ErrTGN",
+      "name": "ErrTelegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "JxFDTjrxkLbe9TOE",
+          "name": "Karaoke TG notify"
+        }
+      },
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=❌ Karaoke run failed\nWorkflow: {{ $json.workflow?.name || \"?\" }}\nNode: {{ $json.execution?.lastNodeExecuted || \"?\" }}\nError: {{ $json.execution?.error?.message || \"unknown\" }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "ErrorTrigger": {
+      "main": [
+        [
+          {
+            "node": "ErrTelegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

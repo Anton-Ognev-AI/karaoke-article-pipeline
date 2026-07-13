@@ -1,0 +1,558 @@
+{
+  "name": "Karaoke Draft MVP",
+  "nodes": [
+    {
+      "id": "WebhookN",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "karaoke-draft",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "DeezerSearchN",
+      "name": "DeezerSearch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.deezer.com/search/artist",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $json.query.artist }}"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ArtistMetaN",
+      "name": "ArtistMeta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const q = ($('Webhook').first().json.query || {}).artist || '';\nconst data = $input.first().json.data || [];\nif (!q) throw new Error('No artist supplied: add ?artist=... to the webhook URL');\nif (!data.length) throw new Error('Artist not found on Deezer: \"' + q + '\"');\nreturn [{ json: { artistId: data[0].id, artistName: data[0].name, generated_for: q } }];"
+      }
+    },
+    {
+      "id": "DeezerTopN",
+      "name": "DeezerTop",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.deezer.com/artist/{{ $json.artistId }}/top",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "BuildInputN",
+      "name": "BuildInput",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const meta = $('ArtistMeta').first().json;\nconst raw = ($input.first().json.data || []);\nconst sorted = [...raw].sort((a, b) => (b.rank || 0) - (a.rank || 0));\nfunction cleanTitle(t) {\n  let s = String(t || '').trim();\n  s = s.replace(/\\s*-\\s*(\\d{4}\\s+)?remaster(ed)?(\\s+\\d{4})?$/i, '');\n  s = s.replace(/\\s*-\\s*(radio edit|live|mono|stereo|acoustic)(\\s+version)?$/i, '');\n  s = s.replace(/\\s*\\((feat\\.?|with|acoustic|live)[^)]*\\)\\s*$/i, '');\n  return s.trim() || String(t || '').trim();\n}\nconst seen = new Set(); const tracks = [];\nfor (const t of sorted) {\n  const title = cleanTitle(t.title_short || t.title);\n  const key = title.toLowerCase();\n  if (seen.has(key)) continue;\n  seen.add(key);\n  tracks.push({\n    rank: tracks.length + 1, title,\n    source: { platform: 'deezer', track_id: t.id, popularity: t.rank || 0, url: t.link || null },\n    youtube: { video_id: null, url: null, embeddable: false, title: null },\n  });\n  if (tracks.length === 5) break;\n}\nif (!tracks.length) throw new Error('Deezer returned no usable tracks for \"' + meta.artistName + '\"');\nreturn [{ json: {\n  artist: meta.artistName, market: 'US', generated_for: meta.generated_for, tracks,\n  meta: { lang: 'en', expected_sections: null, site_name: null, cta_url: null, created_at: null },\n} }];"
+      }
+    },
+    {
+      "id": "SplitTracksN",
+      "name": "SplitTracks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const root = $input.first().json;\nreturn root.tracks.map(t => ({ json: { ...t, artist: root.artist } }));"
+      }
+    },
+    {
+      "id": "YTSearchN",
+      "name": "YTSearch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "7KGk37sNp6MfM85h",
+          "name": "Karaoke YouTube key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "snippet"
+            },
+            {
+              "name": "q",
+              "value": "={{ $json.title }} {{ $json.artist }} karaoke"
+            },
+            {
+              "name": "type",
+              "value": "video"
+            },
+            {
+              "name": "videoEmbeddable",
+              "value": "true"
+            },
+            {
+              "name": "videoSyndicated",
+              "value": "true"
+            },
+            {
+              "name": "maxResults",
+              "value": "3"
+            },
+            {
+              "name": "safeSearch",
+              "value": "moderate"
+            },
+            {
+              "name": "relevanceLanguage",
+              "value": "en"
+            },
+            {
+              "name": "regionCode",
+              "value": "US"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "YTVerifyN",
+      "name": "YTVerify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        0
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "7KGk37sNp6MfM85h",
+          "name": "Karaoke YouTube key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/videos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "status,snippet"
+            },
+            {
+              "name": "id",
+              "value": "={{ (($json.items || []).map(i => i.id.videoId).filter(Boolean).join(\",\")) || \"zzzzzzzzzzz\" }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "PickBestN",
+      "name": "PickBest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const verify = $json;\nconst searchItems = ($('YTSearch').item.json.items || []);\nconst order = searchItems.map(i => i.id && i.id.videoId).filter(Boolean);\nconst track = $('SplitTracks').item.json;\nconst byId = {};\nfor (const v of (verify.items || [])) byId[v.id] = v;\nconst PREFER = /sing king|karafun|karaoke version|zzang|singa/i;\nconst BAD = /(cover|live|reaction|remix)/i;\nlet pick = null, preferred = null;\nfor (const id of order) {\n  const v = byId[id]; if (!v) continue;\n  const st = v.status || {};\n  if (st.embeddable !== true || st.privacyStatus !== 'public' || st.uploadStatus !== 'processed') continue;\n  const title = (v.snippet && v.snippet.title) || '';\n  if (BAD.test(title) && !/karaoke/i.test(title)) continue;\n  const ch = (v.snippet && v.snippet.channelTitle) || '';\n  if (!pick) pick = v;\n  if (!preferred && PREFER.test(ch)) { preferred = v; }\n}\nconst chosen = preferred || pick;\nconst youtube = chosen\n  ? { video_id: chosen.id, url: 'https://www.youtube.com/watch?v=' + chosen.id, embeddable: true, title: (chosen.snippet || {}).title || null }\n  : { video_id: null, url: null, embeddable: false, title: null };\nreturn { json: { rank: track.rank, title: track.title, source: track.source, youtube } };"
+      }
+    },
+    {
+      "id": "AggregateN",
+      "name": "Aggregate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const root = $('BuildInput').first().json;\nconst tracks = $input.all().map(i => i.json).sort((a, b) => a.rank - b.rank);\nconst expected = tracks.filter(t => t.youtube.embeddable).length;\nif (!expected) throw new Error('No embeddable karaoke videos found for \"' + root.artist + '\" - no draft will be created');\nreturn [{ json: { ...root, tracks, meta: { ...root.meta, expected_sections: expected } } }];"
+      }
+    },
+    {
+      "id": "PrepAIN",
+      "name": "PrepAI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const SYSTEM = \"You are a karaoke blog writer. You write short, upbeat English blog posts that help everyday singers choose songs to perform at karaoke.\\n\\nVOICE\\n- Second person, warm, encouraging, conversational. Use contractions and short paragraphs.\\n- Write about the KARAOKE SINGING EXPERIENCE: vocal range, pacing, difficulty, emotional delivery, how the room reacts, how it feels to perform. Keep it accessible — a nervous beginner should feel invited.\\n- Confident, not hyperbolic. Concrete performance detail beats vague praise.\\n\\nHARD RULES\\n- English only.\\n- NEVER quote or paraphrase song lyrics. You may describe a song's general mood or theme in your own words, but never reproduce or closely restate any lyric line.\\n- Use ONLY facts in the provided JSON. Do not invent chart positions, stream counts, awards, release dates, or a data source. When mentioning popularity, stay neutral (e.g. \\\"one of the most-loved right now\\\") — do NOT claim data from any platform's users.\\n- Write a song section ONLY for tracks with `youtube.embeddable = true`. The number of song sections MUST equal `meta.expected_sections`, in `rank` order.\\n- Output semantic HTML only (h1, h2, p, a, iframe). No Markdown, no `<html>/<head>/<body>` wrapper, no code fences.\\n- Do not fabricate URLs. Each track's video uses its `youtube.video_id`. The closing CTA uses `meta.site_name` / `meta.cta_url` only if present; if null, write a generic encouragement with no link.\\n\\nAVOID AI TELLS\\n- No \\\"In today's world\\\", \\\"Look no further\\\", \\\"Dive in\\\", \\\"Whether you're a … or a …\\\" openers, \\\"In conclusion\\\", emoji, or exclamation spam.\\n- Vary how each song paragraph starts; don't reuse the same sentence shape.\\n\\nSTRUCTURE (follow the reference)\\n1. `<h1>{meta.expected_sections} most popular {artist} karaoke songs</h1>`\\n2. Intro — two short paragraphs (≤90 words total): first hooks the artist's vibe to singing them; second lightly frames the list (honest popularity, no fake data claim) and invites the reader to scroll.\\n3. For each qualifying track, in rank order:\\n   - `<h2>{rank}. {title}</h2>`\\n   - one paragraph, 45–75 words, on why it's rewarding to sing (range, pacing, delivery, crowd) — no lyrics.\\n   - the karaoke video as an iframe:\\n     `<iframe width=\\\"560\\\" height=\\\"315\\\" src=\\\"https://www.youtube.com/embed/{youtube.video_id}\\\" title=\\\"{title} karaoke\\\" frameborder=\\\"0\\\" allowfullscreen></iframe>`\\n   - a link: `<p><a href=\\\"{youtube.url}\\\">Watch the {title} karaoke video →</a></p>`\\n4. `<h2>Sing {artist} at home</h2>` — short wrap-up + soft CTA (use `site_name`/`cta_url` if provided).\\n5. `<h2>FAQ about {artist} karaoke songs</h2>` — 3–4 Q&A pairs, each a bold `<p>` question + `<p>` answer, modeled on: best for beginners? / most popular? / good for duets? / do you need to be a strong singer? Answers use only the given track info plus general karaoke advice — no invented facts, no lyrics.\\n\\nLENGTH\\n- ~350–600 words total.\\n\\nReturn only the article HTML.\";\nconst USER_TMPL = \"Write the karaoke blog article for the data below. Follow the system instructions exactly. Output only the HTML.\\n\\n<article_input>\\n{{ARTICLE_INPUT_JSON}}\\n</article_input>\";\nconst item = $input.first().json;\nconst input = Object.assign({}, item, { meta: Object.assign({}, item.meta, { created_at: new Date().toISOString() }) });\nconst post_title = input.meta.expected_sections + ' most popular ' + input.artist + ' karaoke songs';\nconst user = USER_TMPL.replace('{{ARTICLE_INPUT_JSON}}', JSON.stringify(input, null, 2));\nreturn [{ json: { article_input: input, post_title, anthropic_body: {\n  model: \"claude-sonnet-4-6\", max_tokens: 4000, system: SYSTEM,\n  messages: [{ role: 'user', content: user }],\n} } }];"
+      }
+    },
+    {
+      "id": "AnthropicN",
+      "name": "Anthropic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "XYXoV4ukHtAj51Mp",
+          "name": "Karaoke Anthropic"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.anthropic_body) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ExtractHtmlN",
+      "name": "ExtractHtml",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst prep = $('PrepAI').first().json;\nif (resp.stop_reason === 'refusal') throw new Error('AI refused the request - no draft created');\nif (resp.stop_reason === 'max_tokens') throw new Error('AI output truncated (max_tokens) - raise the limit');\nconst block = (resp.content || []).find(b => b.type === 'text');\nif (!block || !block.text) throw new Error('AI returned no text content');\nlet html = block.text.trim();\nhtml = html.replace(/^\\s*```(html)?\\s*/i, '').replace(/```\\s*$/, '').trim();\nreturn [{ json: { post_title: prep.post_title, article_html: html, article_input: prep.article_input } }];"
+      }
+    },
+    {
+      "id": "QualityGuardsN",
+      "name": "QualityGuards",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst html = d.article_html;\nconst expected = d.article_input.meta.expected_sections;\nconst validIds = new Set(d.article_input.tracks.filter(t => t.youtube.embeddable).map(t => t.youtube.video_id));\nconst warnings = [];\n// HARD\nconst embedIds = [...html.matchAll(/youtube\\.com\\/embed\\/([A-Za-z0-9_-]{5,})/g)].map(m => m[1]);\nfor (const id of embedIds) if (!validIds.has(id)) throw new Error('Fabricated embed id in article: ' + id);\nconst songH2 = (html.match(/<h2[^>]*>\\s*\\d+\\.\\s/gi) || []).length;\nif (!songH2) throw new Error('Zero numbered song sections in the article');\nif (/[\\u0400-\\u04FF]/.test(html)) throw new Error('Non-English (Cyrillic) text in the article');\n// SOFT\nif (songH2 !== expected) warnings.push('song H2 ' + songH2 + '/' + expected);\nconst totalH2 = (html.match(/<h2/gi) || []).length;\nif (totalH2 !== expected + 2) warnings.push('total H2 ' + totalH2 + ', expected ' + (expected + 2));\nif (embedIds.length !== expected) warnings.push('embeds ' + embedIds.length + '/' + expected);\nconst words = html.replace(/<[^>]+>/g, ' ').trim().split(/\\s+/).length;\nif (words < 300 || words > 800) warnings.push('word count ' + words + ' outside 300-800');\nconst h1s = html.match(/<h1[^>]*>([\\s\\S]*?)<\\/h1>/gi) || [];\nif (h1s.length !== 1) warnings.push('h1 count ' + h1s.length);\nelse {\n  const h1text = h1s[0].replace(/<[^>]+>/g, '').trim();\n  if (h1text.toLowerCase() !== d.post_title.toLowerCase()) warnings.push('h1 differs from post_title');\n}\nif (/<blockquote/i.test(html)) warnings.push('possible lyrics quotation (blockquote)');\nreturn [{ json: { post_title: d.post_title, article_html: html, article_input: d.article_input, quality_warnings: warnings } }];"
+      }
+    },
+    {
+      "id": "WPDraftN",
+      "name": "WPDraft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2800,
+        0
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "WaoKp06PByS01Ujk",
+          "name": "Karaoke WP draft"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR-WP-SITE/wp-json/wp/v2/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $json.post_title, content: $json.article_html, status: \"draft\" }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "VerifyDraftN",
+      "name": "VerifyDraft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst qg = $('QualityGuards').first().json;\nconst meta = $('ArtistMeta').first().json;\nif (resp.status !== 'draft') throw new Error('WP returned status=' + resp.status + ', expected draft (post id ' + resp.id + ')');\nconst raw = (resp.content && (resp.content.raw || resp.content.rendered)) || '';\nconst embeds = (raw.match(/youtube\\.com\\/embed\\//g) || []).length;\nconst expected = qg.article_input.meta.expected_sections;\nconst embed_warning = embeds === expected ? null : ('embeds survived ' + embeds + '/' + expected + ' (KSES?)');\nreturn [{ json: {\n  post_id: resp.id,\n  post_title: qg.post_title,\n  edit_url: \"https://YOUR-WP-SITE\" + '/wp-admin/post.php?post=' + resp.id + '&action=edit',\n  link: resp.link,\n  expected_sections: expected,\n  embed_warning,\n  quality_warnings: qg.quality_warnings,\n  generated_for: meta.generated_for,\n  artist: meta.artistName,\n} }];"
+      }
+    },
+    {
+      "id": "TGNotifyN",
+      "name": "TGNotify",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3200,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "JxFDTjrxkLbe9TOE",
+          "name": "Karaoke TG notify"
+        }
+      },
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=✅ Draft ready: {{ $json.post_title }}\nArtist query: \"{{ $json.generated_for }}\" → matched: \"{{ $json.artist }}\"\nSections: {{ $json.expected_sections }}/5{{ $json.embed_warning ? \" ⚠️ \" + $json.embed_warning : \"\" }}\n{{ ($json.quality_warnings || []).length ? \"⚠️ Quality: \" + $json.quality_warnings.join(\"; \") : \"\" }}\nReview & publish: {{ $json.edit_url }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "DeezerSearch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeezerSearch": {
+      "main": [
+        [
+          {
+            "node": "ArtistMeta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ArtistMeta": {
+      "main": [
+        [
+          {
+            "node": "DeezerTop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeezerTop": {
+      "main": [
+        [
+          {
+            "node": "BuildInput",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildInput": {
+      "main": [
+        [
+          {
+            "node": "SplitTracks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SplitTracks": {
+      "main": [
+        [
+          {
+            "node": "YTSearch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YTSearch": {
+      "main": [
+        [
+          {
+            "node": "YTVerify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "YTVerify": {
+      "main": [
+        [
+          {
+            "node": "PickBest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PickBest": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "PrepAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PrepAI": {
+      "main": [
+        [
+          {
+            "node": "Anthropic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic": {
+      "main": [
+        [
+          {
+            "node": "ExtractHtml",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ExtractHtml": {
+      "main": [
+        [
+          {
+            "node": "QualityGuards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "QualityGuards": {
+      "main": [
+        [
+          {
+            "node": "WPDraft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WPDraft": {
+      "main": [
+        [
+          {
+            "node": "VerifyDraft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "VerifyDraft": {
+      "main": [
+        [
+          {
+            "node": "TGNotify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.local
+secrets/
+credentials/
+
+# n8n exports may embed data — scrub before commit
+workflow/*.local.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node (if any local tooling is added later)
+node_modules/
